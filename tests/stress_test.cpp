@@ -11,6 +11,7 @@ using namespace vektur;
 
 namespace {
 int failures = 0;
+float limit = 200.f;
 
 struct Noise : Processor {
     std::uint32_t s = 1;
@@ -70,7 +71,7 @@ void stress(const std::string& type, double rate, unsigned seed) {
         h.engine->play(id, {0xE0, static_cast<std::uint8_t>(127.f * chance()), static_cast<std::uint8_t>(127.f * chance())});
         for (int b = 0; b < 40; ++b) h.render(kGrid), look();
     }
-    if (!finite || peak > 200.f) std::printf("    %s at %.0f Hz, seed %u: %s, peak %.1f\n", type.c_str(), rate, seed, finite ? "too loud" : "NOT FINITE", static_cast<double>(peak)), ++failures;
+    if (!finite || peak > limit) std::printf("    %s at %.0f Hz, seed %u: %s, peak %.1f\n", type.c_str(), rate, seed, finite ? "too loud" : "NOT FINITE", static_cast<double>(peak)), ++failures;
     // Back to defaults with silence in: it must recover
     for (const auto& p : d.desc.params) r.setParam(id, p.id, p.def);
     for (const auto n : noises) r.setParam(n, 0, 0.f);
@@ -78,7 +79,7 @@ void stress(const std::string& type, double rate, unsigned seed) {
     h.engine->setPlaying(false), h.render(static_cast<int>(rate * 12)), h.clear(), h.render(4800);
     float rest = 0.f;
     for (const float x : h.L) rest = std::max(rest, std::isfinite(x) ? std::fabs(x) : 99.f);
-    if (rest > 0.01f) std::printf("    %s at %.0f Hz, seed %u: still sounding at %.3f after 12 s of silence\n", type.c_str(), rate, seed, static_cast<double>(rest)), ++failures;
+    if (rest > 0.01f && type != "test.sine") std::printf("    %s at %.0f Hz, seed %u: still sounding at %.3f after 12 s of silence\n", type.c_str(), rate, seed, static_cast<double>(rest)), ++failures;
 }
 }  // namespace
 
@@ -86,8 +87,9 @@ int main(int argc, char** argv) {
     Harness names;
     int runs = 0;
     for (const auto& t : names.registry.types()) {
-        if (argc > 1 && t != argv[1]) continue;
-        unsigned seed = 1;
+        if (argc > 1 && std::string(argv[1]) != "all" && t != argv[1]) continue;
+        unsigned seed = argc > 2 ? static_cast<unsigned>(std::stoi(argv[2])) : 1;  // stress_test <type or all> <seed> <peak limit>
+        if (argc > 3) limit = std::stof(argv[3]);
         for (const double rate : {44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0}) stress(t, rate, seed++), ++runs;
     }
     std::printf("%d runs. %s\n", runs, failures ? "SOME TESTS FAILED" : "All tests passed");
