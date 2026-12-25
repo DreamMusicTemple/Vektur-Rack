@@ -982,6 +982,33 @@ static void factoryPresets() {
     std::printf("    %d presets\n", count);
 }
 
+static void tuningAtEveryRate() {
+    struct Case { const char* type; std::vector<std::pair<int, float>> set; };
+    std::vector<Case> cases{{"inst.vortex", {{12, 0.f}, {109, 1.f}}}, {"inst.spectra", {{16, 0.f}, {5, 1.f}, {109, 1.f}}}, {"inst.tessera", {{2, 0.f}, {5, 0.f}, {14, 0.f}, {109, 1.f}}}, {"inst.hexafm", {}}, {"inst.lowline", {}}};
+    for (int m = 0; m < 6; ++m) cases.push_back({"inst.resonator", {{0, static_cast<float>(m)}, {4, 8.f}}});
+    for (const auto& c : cases)
+        for (const double rate : {44100.0, 96000.0, 192000.0})
+            for (const int note : {45, 69, 93}) {
+                Harness h(rate);
+                auto& r = h.rack();
+                const auto id = r.add(c.type), out = r.add("io.audio-out");
+                for (const auto& p : c.set) r.setParam(id, p.first, p.second);
+                r.connect(id, 0, out, 0), h.engine->start(), h.engine->play(id, {0x90, static_cast<std::uint8_t>(note), 100});
+                h.render(static_cast<int>(rate * 0.15)), h.clear();
+                const int n = static_cast<int>(rate * 0.5);
+                h.render(n);
+                double best = 0.0;
+                int cents = 0;
+                for (int k = -30; k <= 30; k += 2) {
+                    const double w = 2.0 * M_PI * 440.0 * std::pow(2.0, (note - 69) / 12.0 + k / 1200.0) / rate, g = 2.0 * std::cos(w);
+                    double a = 0.0, b = 0.0;
+                    for (int i = 0; i < n; ++i) { const double y = static_cast<double>(h.L[static_cast<std::size_t>(i)]) * (0.5 - 0.5 * std::cos(2.0 * M_PI * i / n)) + g * a - b; b = a, a = y; }
+                    if (const double e = a * a + b * b - g * a * b; e > best) best = e, cents = k;
+                }
+                if (std::abs(cents) > 3) std::printf("    %s note %d at %.0f Hz is %d cents out\n", c.type, note, rate, cents), ++failures;
+            }
+}
+
 // ---- The five back-of-rack techniques -------------------------------------------
 static void trickSidechainPumping() {
     Harness h;
@@ -1107,7 +1134,7 @@ int main(int argc, char** argv) {
         {"Synth tuning", synthTuning}, {"Synth aliasing", synthAliasing}, {"Stealing voices does not click", voiceStealingIsClean}, {"SKETCHPAD sounds", sketchpadSounds},
         {"Samples: slices, files, pitch, stretch, live swaps", samples}, {"Sliced loop follows the tempo", loopFollowsTempo}, {"Pattern sequencers", sequencers},
         {"Macro links", macros}, {"Projects, undo and patches", projects}, {"Convolution, multiband, gate, mixer, vocoder", spaceDevices},
-        {"Console, analyser, recorder, hub", consoleRacks}, {"True peaks, roll, switches, layers", upgrades}, {"Containers", containers}, {"Factory presets", factoryPresets},
+        {"Console, analyser, recorder, hub", consoleRacks}, {"True peaks, roll, switches, layers", upgrades}, {"In tune at every sample rate", tuningAtEveryRate}, {"Containers", containers}, {"Factory presets", factoryPresets},
         {"Trick 1: sidechain pumping", trickSidechainPumping}, {"Trick 2: cross-device modulation", trickCrossModulation},
         {"Trick 3: parallel processing", trickParallelProcessing}, {"Trick 4: envelope following", trickEnvelopeFollowing}, {"Trick 5: polymetric drum gates", trickPolymetricGates}};
     for (const auto& t : tests) {

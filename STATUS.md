@@ -14,8 +14,9 @@
   - Modulation and macros: ORBIT, MODULATION HUB, CURVE (three curves, five targets), TRACER, NEXUS macros, KEY ZONES
   - Recording and metering: AUDIO RECORDER (takes up to 60 seconds, from memory), SPECTRAL ANALYSER
   - Routing: AUDIO BAY, CV BAY, GATE BAY, mixer, splitter, gain, audio and MIDI sockets
+- Tuning within 3 cents and stable output with extreme settings from 44.1 to 192 kHz
 - Samples: WAV loading, automatic slicing, swapping while playing, time-stretch
-- 125 factory presets over 30 devices, saving your own, and five ready-made containers
+- 149 factory presets over 36 devices, saving your own, and five ready-made containers
 - Containers: fold several devices behind NEXUS knobs, save and insert them as one
 - On/off switch on devices: effects pass audio through in time, instruments fall silent, both without clicks
 - Macro links from any CV output to any control
@@ -23,9 +24,9 @@
 - Four starter racks and three original drum loops
 - Browser rack: front and rear views, patching by drag or list, all devices, keyboard, sample loading
 
-## Written, never compiled
+## Compiled, never run
 
-- `apple/`: app shell and AUv3 instrument shell. The app shell is a plain engine test screen; the rack
+- `apple/`: app shell and AUv3 instrument shell. Both now compile on GitHub's Mac; neither has been run. The app shell is a plain engine test screen; the rack
   interface has been designed and tried in the browser first
 
 ## Not built yet

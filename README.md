@@ -1,7 +1,7 @@
 # Vektur Rack
 
 A modular virtual studio for iPad and iPhone. It has a tested audio engine, a routing
-graph, 55 devices, 125 factory presets, project saving and a browser version you can play. The iPad app and AUv3 plug-in are shells that still need their first Xcode build.
+graph, 55 devices, 149 factory presets, project saving and a browser version you can play. The iPad app and AUv3 plug-in are shells that compile but have not been run yet.
 
 ## Layout
 
