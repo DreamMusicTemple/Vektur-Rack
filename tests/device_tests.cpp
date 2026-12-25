@@ -940,6 +940,17 @@ static void factoryPresets() {
             if (!q || v.second < q->min || v.second > q->max) std::printf("    %s \"%s\": value %d is not valid\n", p.type, p.name, v.first), ++failures;
         }
         const std::string type = p.type;
+        if (!p.lanes.empty()) {  // patterns play their notes and leave none hanging
+            Harness h;
+            auto& r = h.rack();
+            const auto id = r.add(p.type), voice = r.add("test.synth"), out = r.add("io.audio-out");
+            CHECK(applyFactory(r, id, p));
+            r.connect(id, 0, voice, 0), r.connect(voice, 0, out, 0);
+            h.engine->setPlaying(true), h.engine->start(), h.render(192000);
+            CHECK(level(h.L, 0, 192000) > 0.005);
+            h.engine->setPlaying(false), h.render(96000), h.clear(), h.render(4800);
+            CHECK(level(h.L, 0, 4800) < 1e-3);
+        }
         const bool drum = type == "inst.impact16", source = type.rfind("inst.", 0) == 0, effect = type.rfind("fx.", 0) == 0 || type.rfind("dyn.", 0) == 0;
         if (!source && !effect) continue;
         Harness h;
@@ -947,7 +958,7 @@ static void factoryPresets() {
         auto& r = h.rack();
         const auto id = r.add(p.type), out = r.add("io.audio-out");
         if (d->sampleSlots && !drum) r.setSample(id, 0, testLoop());
-        r.applyPreset(id, presetState(h.registry, p));
+        r.applyPreset(id, presetState(p));
         if (effect) { const auto n = r.add("t.noise"); r.setParam(n, 0, 0.5f), r.connect(n, 0, id, 0); if (type == "fx.voxmesh") { const auto c = r.add("test.sine"); r.connect(c, 0, id, 1); } }
         r.connect(id, 0, out, 0);
         h.engine->setPlaying(true), h.engine->start();
@@ -957,6 +968,16 @@ static void factoryPresets() {
         for (float x : h.L) peak = std::max(peak, std::fabs(x));
         const double loud = db(level(h.L, 0, 96000) + 1e-9);
         if (peak > 1.6f || loud < -42.0) std::printf("    %s \"%s\": peak %.2f, level %.0f dB\n", p.type, p.name, static_cast<double>(peak), loud), ++failures;
+    }
+    {   // A pattern lands in the selected bank and the other banks survive
+        Harness h;
+        auto& r = h.rack();
+        const auto id = r.add("seq.pulse-matrix");
+        const Preset *a = nullptr, *b = nullptr;
+        for (const auto& p : presets()) if (std::string(p.type) == "seq.pulse-matrix") (a ? b : a) = &p;
+        applyFactory(r, id, *a), r.setParam(id, 0, 2.f), applyFactory(r, id, *b);
+        const auto* d = r.find(id);
+        CHECK(d->params[0].load() == 2.f && d->data[0].load() == static_cast<float>(a->lanes[0][0]) && d->data[128].load() == static_cast<float>(b->lanes[0][0]));
     }
     std::printf("    %d presets\n", count);
 }

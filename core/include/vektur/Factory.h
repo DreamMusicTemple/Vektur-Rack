@@ -15,9 +15,11 @@ struct Preset {
     const char* name;
     const char* kind;
     std::vector<std::pair<int, float>> values;
+    std::vector<std::vector<int>> lanes = {};  // sequencer notes: 0 rests; negative ties (PULSE-MATRIX) or plays twice (STEP-FORGE)
 };
 const std::vector<Preset>& presets();
-RackState::Device presetState(const Registry&, const Preset&);
+RackState::Device presetState(const Preset&);
+bool applyFactory(Rack&, DeviceId, const Preset&);  // PULSE-MATRIX: fills the selected pattern and keeps the other 31
 
 // Ready-made containers: several devices with NEXUS macros, inserted as one.
 struct Combo { const char* name; const char* note; };

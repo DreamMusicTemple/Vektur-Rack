@@ -182,11 +182,36 @@ RackState buildCombo(const Registry& r, int i) {
     switch (i) { case 0: return layeredKeys(r); case 1: return splitStage(r); case 2: return pluckMachine(r); case 3: return wideDrift(r); default: return beatBox(r); }
 }
 
-RackState::Device presetState(const Registry&, const Preset& p) {
+RackState::Device presetState(const Preset& p) {
     RackState::Device d;
     d.type = p.type;
     for (const auto& v : p.values) d.params[v.first] = v.second;
+    for (std::size_t lane = 0; lane < p.lanes.size(); ++lane)
+        for (std::size_t k = 0; k < p.lanes[lane].size(); ++k) {
+            const int n = p.lanes[lane][k], s = static_cast<int>(k), l = static_cast<int>(lane);
+            const float note = static_cast<float>(std::abs(n)), vel = n ? (s % 4 ? 0.65f : 0.95f) : 0.f;
+            if (d.type == "seq.step16") { d.params[100 + s] = n ? note : 60.f, d.params[200 + s] = vel; continue; }
+            const bool forge = d.type == "seq.step-forge";
+            const int at = forge ? (l * 32 + s) * 5 : s * 4;
+            d.data[at] = note, d.data[at + 1] = vel;
+            if (n < 0) d.data[at + (forge ? 3 : 2)] = 1.f;
+        }
     return d;
+}
+
+bool applyFactory(Rack& rack, DeviceId id, const Preset& p) {
+    auto x = presetState(p);
+    const auto* d = rack.find(id);
+    if (d && x.type == "seq.pulse-matrix" && x.type == d->desc.typeId) {
+        const float pattern = d->params[0].load(), chain = d->params[6].load();
+        const int bank = (static_cast<int>(pattern) - 1) * 32 * 4;
+        std::map<int, float> all;
+        for (int k = 0; k < d->desc.dataSize; ++k)
+            if (const float v = d->data[static_cast<std::size_t>(k)].load(); v != 0.f && (k < bank || k >= bank + 128)) all[k] = v;
+        for (const auto& v : x.data) all[bank + v.first] = v.second;
+        x.data = std::move(all), x.params[0] = pattern, x.params[6] = chain;
+    }
+    return rack.applyPreset(id, x);
 }
 
 std::string choiceName(const std::string& type, const ParamDesc& p, int v) {

@@ -184,7 +184,7 @@ void vk_insert_combo(vk_engine* e, int32_t i) { e->engine->rack().merge(buildCom
 int32_t vk_preset_count(const vk_engine* e, uint32_t d) { int32_t n = 0; while (presetAt(e, d, n)) ++n; return n; }
 const char* vk_preset_name(const vk_engine* e, uint32_t d, int32_t i) { auto* p = presetAt(e, d, i); return p ? p->name : ""; }
 const char* vk_preset_kind(const vk_engine* e, uint32_t d, int32_t i) { auto* p = presetAt(e, d, i); return p ? p->kind : ""; }
-bool vk_apply_preset(vk_engine* e, uint32_t d, int32_t i) { auto* p = presetAt(e, d, i); return p && e->engine->rack().applyPreset(d, presetState(e->registry, *p)); }
+bool vk_apply_preset(vk_engine* e, uint32_t d, int32_t i) { auto* p = presetAt(e, d, i); return p && applyFactory(e->engine->rack(), d, *p); }
 const char* vk_device_text(vk_engine* e, uint32_t d) {
     auto s = e->state();
     RackState one;
