@@ -1,0 +1,20 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sanitize: ["", "address,undefined", "thread"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DVEKTUR_SANITIZE=${{ matrix.sanitize }}"
+      - run: cmake --build build -j
+      - run: ctest --test-dir build --output-on-failure ${{ matrix.sanitize != '' && '-E devices' || '' }}
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: cd apple && xcodegen
+      - run: xcodebuild -project apple/VekturRack.xcodeproj -scheme VekturRack -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

@@ -1,0 +1,5 @@
+build/
+*.xcodeproj
+apple/*/Info.plist
+.DS_Store
+web/dist/

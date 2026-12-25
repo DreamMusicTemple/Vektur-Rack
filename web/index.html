@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vektur Rack</title>
+<meta name="claude:search" content="Vektur Rack, a playable modular music studio in the browser. Synthesizers, drum machine, sequencers, effects and a mixer sit in one vertical rack of brightly enamelled panels. Flip it round to patch cables between sockets, turn knobs, play the on-screen keyboard, load samples and undo edits. A virtual synth rack, groovebox and modular synthesizer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#211c19;--rail:#0e0c0b;--ink:#f6efe2;--dim:#b9ac9b;--hot:#ffd23f;--audio:#ff6b4a;--cv:#f3ead7;--gate:#ffd23f;--clock:#7fd1c7;--midi:#7db0ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:6px;background:#3a322d;min-height:44px;padding:0 12px;touch-action:manipulation}
+button:focus-visible,select:focus-visible,input:focus-visible,.knob:focus-visible,.jack:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{position:sticky;top:0;z-index:20;background:var(--rail);padding:8px max(10px,calc((100% - 1100px)/2));display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+h1{font:700 26px/1 "Barlow Condensed",sans-serif;margin:0 auto 0 0}
+#play{background:var(--hot);color:#1a1410;font-weight:600;min-width:84px}
+#play[aria-pressed=true]{background:#ff6b4a}
+.tempo{display:flex;align-items:center;background:#3a322d;border-radius:6px}.tempo input{width:56px;height:44px;border:0;background:none;text-align:center;font-size:18px;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.tempo input::-webkit-inner-spin-button{display:none}
+#meter{position:absolute;inset:auto 0 0;height:5px;display:grid;gap:1px}#meter i{background:linear-gradient(90deg,#7fd1c7 70%,#ffd23f 88%,#ff6b4a);transform-origin:left;transform:scaleX(0)}
+nav{display:flex;gap:6px}@media(max-width:700px){header{padding-bottom:12px}h1{font-size:24px}nav{width:100%}nav button{flex:1;padding:0 4px;min-height:42px}}
+#flip[aria-pressed=true]{background:var(--ink);color:#1a1410}
+</style>
+<header><h1>Vektur Rack</h1><button id="play" aria-pressed="false">Play</button>
+<span class="tempo"><button id="slower" aria-label="Slower">−</button><input id="tempo" type="number" min="20" max="300" aria-label="Tempo in beats per minute"><button id="faster" aria-label="Faster">+</button></span>
+<span id="meter" role="img" aria-label="Output level"><i></i><i></i></span>
+<nav><button id="flip" aria-pressed="false">Rear</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="add">Add</button><button id="racks">Racks</button></nav></header>
+<style>
+main{position:relative;max-width:1100px;margin:0 auto;padding:10px 0 240px;transition:transform .16s ease-in}
+main.turn{transform:scaleX(.02)}
+#wait{padding:30vh 20px;text-align:center;font:500 24px "Barlow Condensed",sans-serif}
+.unit{position:relative;margin:0 0 3px;padding:0 22px;background:var(--rail)}
+.unit::before,.unit::after{content:"";position:absolute;top:10px;bottom:10px;width:9px;background:radial-gradient(circle at 50% 5px,#5b5048 0 4px,#0000 4.5px) top/9px 100% no-repeat,radial-gradient(circle at 50% calc(100% - 5px),#5b5048 0 4px,#0000 4.5px) bottom/9px 100% no-repeat}
+.unit::before{left:6px}.unit::after{right:6px}
+.face{background:var(--c);color:var(--t);border-radius:4px;padding:10px 12px 12px;box-shadow:inset 0 1px #ffffff40,inset 0 -2px #00000040;--line:color-mix(in srgb,var(--t) 28%,transparent)}
+.unit.sel .face{box-shadow:inset 0 0 0 3px var(--hot)}
+.top{display:flex;align-items:center;gap:8px}
+h2{font:700 25px/1.1 "Barlow Condensed",sans-serif;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}.top em{font-style:normal;font-size:14px;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:auto;flex:0 99 auto}
+.top button{flex:none;background:none;min-width:44px;padding:0;font-size:22px}
+.tabs{display:flex;gap:4px;overflow-x:auto;margin:4px 0 8px;scrollbar-width:none}.tabs button{flex:none;min-height:38px;min-width:38px;padding:0 10px;background:var(--line);border-radius:4px;font-weight:500;font-size:15px}.tabs button[aria-pressed=true]{background:var(--t);color:var(--c)}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:12px 6px;align-items:start}
+.c{text-align:center;font-size:13px;line-height:1.15}.c>button.n{background:none;min-height:32px;padding:2px 0;width:100%;font-size:13px;line-height:1.15;border-radius:3px}
+.knob{width:50px;height:50px;margin:0 auto 2px;border-radius:50%;background:#1d1815;box-shadow:0 3px 0 #0005,inset 0 0 0 3px #3c332d;position:relative;touch-action:none;cursor:ns-resize;transform:rotate(var(--a))}
+.knob::after{content:"";position:absolute;left:23px;top:4px;width:4px;height:17px;background:#fff6e4;border-radius:2px}
+.knob.link::before{content:"";position:absolute;inset:16px;border-radius:50%;background:var(--hot)}
+.c select{width:100%;height:44px;border:0;border-radius:4px;background:#1d1815;color:#fff6e4;padding:0 4px;font-size:16px;margin:3px 0 5px;text-align:center}
+.sw{width:52px;min-height:44px;margin:3px auto 5px;display:block;background:#1d1815;color:#fff6e4;padding:0}.sw[aria-pressed=true]{background:var(--hot);color:#1a1410}
+</style>
+<main id="rack"><p id="wait">Warming up the rack…</p></main>
+<style>
+.grid{display:grid;gap:2px;touch-action:pan-y;margin:4px 0 10px}.grid button{min-height:21px;padding:0;border-radius:2px;background:#0003}.grid button.b{background:#0005}.grid button{font-size:12px;line-height:1}.grid button.on{background:var(--t)}.grid button.tie{background:color-mix(in srgb,var(--t) 65%,var(--hot))}.grid .now{box-shadow:inset 0 0 0 2px var(--hot)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}.row button{background:var(--line);min-height:40px;font-size:15px}.row button[aria-pressed=true]{background:var(--t);color:var(--c)}.row span{font-size:14px}
+.pads{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin:4px 0 10px}@media(max-width:600px){.pads{grid-template-columns:repeat(4,1fr)}}.pads button{min-height:48px;background:#1d1815;color:#fff6e4;font-size:13px;line-height:1.1;padding:2px;touch-action:none}.pads button.sel{box-shadow:inset 0 0 0 3px var(--hot)}.pads button:active{background:var(--hot);color:#1a1410}
+.bars{display:flex;height:110px;gap:3px;margin:4px 0 10px;touch-action:none;background:#0003;border-radius:3px;padding:3px}.bars i{flex:1;align-self:end;background:var(--t);border-radius:2px;min-height:3px}
+.rear{background:#4a423c;color:var(--ink);border-radius:4px;padding:10px 12px 14px;box-shadow:inset 0 0 0 1px #655a51,inset 0 6px 0 var(--c)}
+.socks{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin-top:8px}.socks>div{display:grid;gap:4px;align-content:start}
+.sock{display:flex;align-items:center;gap:8px;font-size:14px;line-height:1.15;background:none;min-height:44px;padding:0;text-align:left;width:100%}.sock.o{flex-direction:row-reverse;text-align:right}
+.jack{flex:none;width:32px;height:32px;border-radius:50%;background:radial-gradient(circle,#0b0908 0 8px,#8b7f74 8.5px 10px,#2b2521 10.5px);box-shadow:0 0 0 3px var(--s);touch-action:none}
+.sock.can .jack{animation:p 1s infinite alternate}.dim .sock:not(.can):not(.armed){opacity:.35}@keyframes p{to{box-shadow:0 0 0 8px var(--s)}}
+@media(min-width:700px){.socks>div{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.socks>div:last-child{direction:rtl}.socks>div:last-child .sock{direction:ltr}}
+#cables{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;overflow:visible}#cables path{fill:none;stroke-linecap:round;stroke-width:6}#cables path.s{stroke:#0006;stroke-width:9}#cables .q{opacity:.14}
+</style>
+<style>
+#keys{position:fixed;inset:auto 0 0;z-index:15;background:var(--rail);padding:6px 8px 10px;display:flex;gap:6px}#keys>div:first-child{display:grid;gap:6px}#keys button.o{width:48px;font-size:20px;padding:0}
+#board{position:relative;flex:1;height:104px;max-width:900px;margin:auto;touch-action:none;user-select:none;-webkit-user-select:none}#board b{position:absolute;top:0;bottom:0;background:#f6efe2;border-radius:0 0 5px 5px;border:1px solid #0e0c0b}#board b.k{height:62%;bottom:auto;background:#1d1815;z-index:1}#board b.on{background:var(--hot)}
+dialog{border:0;padding:0;width:min(560px,100%);max-height:80vh;margin:auto auto 0;background:#2d2622;color:var(--ink);border-radius:12px 12px 0 0;overflow:auto}dialog::backdrop{background:#000a}
+dialog .mine{display:grid;grid-template-columns:1fr 90px;gap:8px}
+@media(min-width:700px){dialog{margin:auto;border-radius:12px}}
+dialog form{padding:16px 16px 24px;display:grid;gap:8px}dialog h3{font:700 26px/1.05 "Barlow Condensed",sans-serif;margin:0}dialog h4{font:600 16px Barlow;margin:10px 0 0;color:var(--dim)}dialog p{margin:0;color:var(--dim)}
+dialog button{text-align:left;width:100%}dialog button small{display:block;color:var(--dim);font-size:14px}dialog button.x{background:none;text-align:center}dialog button.d{background:#8f2c1c}
+dialog input:not([type=range]),dialog select,dialog textarea{width:100%;height:44px;background:#171311;border:0;border-radius:6px;padding:0 10px;font-size:16px;color:inherit}dialog textarea{height:110px;padding:10px;font:13px monospace}dialog input[type=range]{width:100%;height:44px;accent-color:var(--hot)}dialog .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.key{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px}
+</style>
+<style>
+.top .pow{width:30px;min-width:30px;min-height:44px;position:relative;margin:-4px -2px -4px -8px}.pow::after{content:"";position:absolute;inset:14px 7px;border-radius:50%;background:#1d1815;box-shadow:0 0 0 2px var(--line)}.pow[aria-pressed=true]::after{background:var(--hot);box-shadow:0 0 0 2px #1d1815}
+.top .pre{font-size:15px;padding:0 10px;min-height:34px;background:var(--line)}
+@media(max-width:700px){.top h2{font-size:22px}.top .pre{padding:0 7px}.top{gap:6px}.top [data-menu]{min-width:36px}}
+.off .face>:not(.top){opacity:.45}
+.box{margin:0 0 3px;border-left:6px solid var(--hot);background:var(--rail)}.boxtop{display:flex;gap:6px;padding:6px 8px 6px 6px}.boxtop button{background:none;min-width:44px}.boxtop button:first-child{flex:1;text-align:left;font:700 22px/1 "Barlow Condensed",sans-serif;padding:0 6px}.boxtop small{font:14px Barlow,sans-serif;color:var(--dim);margin-left:10px}.boxtop button[data-play]{background:#3a322d}.boxtop button[data-play][aria-pressed=true]{background:var(--hot);color:#1a1410}
+.box .unit{padding-left:16px}.box .unit::before{left:2px}.say{margin:6px 0;font-size:15px}.box>.say{padding:0 14px 10px;color:var(--dim)}
+.spec{display:flex;gap:1px;height:130px;background:#1d1815;border-radius:3px;padding:3px;margin-top:4px}.spec i{flex:1;background:var(--hot);transform-origin:bottom;transform:scaleY(.01)}.spec.thin{height:12px;margin:2px 0 12px}.spec.thin i{transform-origin:left;transform:scaleX(0)}
+.scale{display:flex;justify-content:space-between;font-size:13px}
+.rec button{min-width:96px;min-height:48px;background:#1d1815;color:#fff6e4}.rec button[data-rec="0"][aria-pressed=true]{background:#ff6b4a;color:#1a1410}.rec button[data-rec="4"][aria-pressed=true]{background:var(--hot);color:#1a1410}
+.strip{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:0 0 12px}.strip.two{grid-template-columns:repeat(2,44px)}.strip button{position:relative;height:84px;padding:0;background:#1d1815;color:#fff6e4;overflow:hidden;font-size:14px}.strip i{position:absolute;inset:4px 30%;bottom:24px;background:var(--audio);transform-origin:bottom;transform:scaleY(0)}.strip span{position:absolute;inset:auto 0 3px}.strip .sel{box-shadow:inset 0 0 0 3px var(--hot)}
+</style>
+<div id="keys"><div><button class="o" id="up" aria-label="Octave up">▲</button><button class="o" id="down" aria-label="Octave down">▼</button></div><div id="board" role="group" aria-label="Keyboard"></div></div>
+<dialog id="sheet"><form method="dialog"></form></dialog>
+<script src="wasm.js"></script><script src="engine.js"></script><script src="rack.js"></script>
+</body></html>
