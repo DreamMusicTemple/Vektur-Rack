@@ -1,4 +1,7 @@
 #pragma once
+#include <algorithm>
+#include <cstdint>
+#include <memory>
 #include <cmath>
 #include <cstdio>
 #include <functional>

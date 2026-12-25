@@ -1,5 +1,8 @@
 // Vektur Core: the device contract. A device is a static descriptor plus a Processor.
 #pragma once
+#include <algorithm>
+#include <cstdint>
+#include <memory>
 #include <atomic>
 #include <cmath>
 #include <memory>
