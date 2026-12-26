@@ -4,6 +4,6 @@ set -o pipefail
 "$@" 2>&1 | tee /tmp/ci.log
 status=$?
 if [ $status -ne 0 ]; then
-  grep -E "error:|FAIL|differs|ERROR: |undefined reference|SUMMARY" /tmp/ci.log | sort -u | head -9 | cut -c1-600 | sed 's/^/::error::/'
+  grep -E "error:|error: -\[|FAIL|differs|ERROR: |undefined reference|SUMMARY" /tmp/ci.log | sort -u | head -9 | cut -c1-600 | sed 's/^/::error::/'
 fi
 exit $status

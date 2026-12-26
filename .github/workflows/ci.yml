@@ -23,9 +23,13 @@ jobs:
       - run: tools/ci.sh cmake --build build -j4
       - run: tools/ci.sh ctest --test-dir build --output-on-failure
   ios:
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
-      - run: cd apple && xcodegen
-      - run: tools/ci.sh xcodebuild -project apple/VekturRack.xcodeproj -scheme VekturRack -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - run: tools/ci.sh apple/archive.sh "$RUNNER_TEMP/VekturRack.xcarchive"
+      - name: Run the app and plug-in tests in an iPad simulator
+        run: |
+          ipad=$(xcrun simctl list devices available | grep -m1 -oE 'iPad[^(]*\([^)]*\)?.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          tools/ci.sh xcodebuild -project apple/VekturRack.xcodeproj -scheme VekturRack -destination "id=$ipad" CODE_SIGNING_ALLOWED=NO test

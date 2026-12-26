@@ -1,0 +1,50 @@
+# Sends a build to TestFlight. Runs only when started by hand: Actions > TestFlight > Run workflow.
+# Needs four repository secrets; docs/APPLE-SETUP.md explains each one.
+name: TestFlight
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: testflight
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check that the secrets are there
+        env:
+          KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=""
+          [ -n "$KEY" ] || missing="$missing ASC_PRIVATE_KEY"
+          [ -n "$KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$ISSUER" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$TEAM" ] || missing="$missing APPLE_TEAM_ID"
+          if [ -n "$missing" ]; then echo "::error::Add these repository secrets first:$missing. See docs/APPLE-SETUP.md"; exit 1; fi
+          case "$KEY" in *"BEGIN PRIVATE KEY"*) ;; *) echo "::error::ASC_PRIVATE_KEY must be the whole text of the .p8 file, including the BEGIN and END lines"; exit 1;; esac
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen
+      - run: tools/ci.sh apple/archive.sh "$RUNNER_TEMP/VekturRack.xcarchive" "${{ github.run_number }}"
+      - name: Sign and upload
+        env:
+          KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.p8"
+          cp apple/ExportOptions.plist "$RUNNER_TEMP/export.plist"
+          /usr/libexec/PlistBuddy -c "Add :teamID string $TEAM" "$RUNNER_TEMP/export.plist"
+          tools/ci.sh xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/VekturRack.xcarchive" -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          echo "Build ${{ github.run_number }} was sent. It appears in TestFlight once Apple has processed it." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"

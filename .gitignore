@@ -3,3 +3,8 @@ build/
 apple/*/Info.plist
 .DS_Store
 web/dist/
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+*.xcarchive
