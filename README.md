@@ -1,7 +1,7 @@
 # Vektur Rack
 
 A modular virtual studio for iPad and iPhone. It has a tested audio engine, a routing
-graph, 55 devices, 149 factory presets, project saving and a browser version you can play. The iPad app and AUv3 plug-in are shells that compile but have not been run yet.
+graph, 55 devices, 149 factory presets, a song timeline, project saving and a browser version you can play. The iPad app is a plain test screen for now; it and the AUv3 plug-in run in the iPad simulator but not yet on a real device.
 
 ## Layout
 
@@ -38,8 +38,8 @@ Add `-DVEKTUR_SANITIZE=address,undefined` or `-DVEKTUR_SANITIZE=thread` for chec
     brew install xcodegen
     cd apple && xcodegen && open VekturRack.xcodeproj
 
-Set your team and replace `com.example.vektur` in `project.yml`. Pushing to GitHub also runs
-`.github/workflows/ci.yml`, which compiles the app on a hosted Mac.
+Set your team. The app identifier is `APP_ID` in `project.yml`. Pushing to GitHub also runs
+`.github/workflows/ci.yml`, which archives the app and tests it in an iPad simulator.
 
 ## Engine rules
 

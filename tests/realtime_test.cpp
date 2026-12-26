@@ -43,7 +43,7 @@ int main() {
     RandomEditor ed{h, std::mt19937(3), {}};
     const auto demo = buildDemo(h.rack());
     ed.protect = {demo.out, demo.synth};
-    ed.everything = true;
+    ed.everything = ed.songs = true;
     ed.maxDevices = 40;
     h.engine->setPlaying(true);
     h.engine->start();

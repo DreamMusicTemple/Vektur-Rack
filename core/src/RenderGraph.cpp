@@ -134,12 +134,21 @@ void RenderGraph::process(const ProcessContext& ctx) {
             }
             n.views[k] = v;
         }
-        if (ctx.directTarget == n.instance->id && n.section == 0)
+        const bool direct = ctx.directTarget == n.instance->id;
+        const bool sung = ctx.song && ctx.song->count() && ctx.song->playsInto(n.instance->id);
+        if ((direct || sung) && n.section == 0)
             for (std::size_t k = 0; k < n.views.size(); ++k) {
                 if (n.instance->desc.inputs[k].signal != Signal::Midi) continue;
                 merged.clear();
-                for (int e = 0; e < ctx.directEvents->size(); ++e) merged.push((*ctx.directEvents)[e]);
+                if (direct) for (int e = 0; e < ctx.directEvents->size(); ++e) merged.push((*ctx.directEvents)[e]);
                 EventCursor patched(n.views[k].events, ctx.offset);
+                if (sung)
+                    for (int s = 0; s < ctx.song->count(); ++s) {  // both are in time order: keep it so
+                        const auto& x = ctx.song->events()[s];
+                        if (x.device != n.instance->id) continue;
+                        while (const auto* e = patched.take(static_cast<int>(x.event.offset) - 1)) merged.push(*e);
+                        merged.push(x.event);
+                    }
                 while (const auto* e = patched.take(ctx.end() - 1)) merged.push(*e);
                 n.views[k].events = &merged;
                 break;

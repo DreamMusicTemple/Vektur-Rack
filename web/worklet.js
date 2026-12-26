@@ -13,7 +13,7 @@ class VekturProcessor extends AudioWorkletProcessor {
     this.buf = this.x.malloc(4 * 256), this.ptr = this.x.malloc(8), this.peak = this.x.malloc(8);
     new Uint32Array(this.x.memory.buffer, this.ptr, 2).set([this.buf, this.buf + 512]);
     this.x.vk_start(this.e);
-    this.n = 0, this.watch = [], this.values = this.x.malloc(4 * 80), this.info = this.x.malloc(16);
+    this.n = 0, this.watch = [], this.values = this.x.malloc(4 * 80), this.info = this.x.malloc(16), this.caps = this.x.malloc(24 * 64);
     this.port.onmessage = m => this.receive(m.data);
   }
   str(s, use) {
@@ -29,6 +29,7 @@ class VekturProcessor extends AudioWorkletProcessor {
   receive(m) {
     const { x, e } = this;
     if (m.watch) this.watch = m.watch;
+    else if (m.song) this.str(m.song, p => x.vk_set_song_text(e, p));
     else if (m.sample) {
       const n = m.sample.left.length, l = x.malloc(4 * n), r = x.malloc(4 * n);
       new Float32Array(x.memory.buffer, l, n).set(m.sample.left), new Float32Array(x.memory.buffer, r, n).set(m.sample.right);
@@ -43,6 +44,7 @@ class VekturProcessor extends AudioWorkletProcessor {
     x.vk_render(e, 0, this.ptr, n);
     const a = new Float32Array(x.memory.buffer, this.buf, 256);
     out[0].set(a.subarray(0, n)), (out[1] ?? out[0]).set(a.subarray(128, 128 + n));
+    if (this.n % 8 === 0) { const k = x.vk_captured(e, this.caps, 64); if (k) this.port.postMessage({ heard: Array.from(new Float64Array(x.memory.buffer, this.caps, 3 * k)) }); }
     if (++this.n % 12 === 0) {
       x.vk_take_meter(e, this.peak, this.peak + 4);
       const p = new Float32Array(x.memory.buffer, this.peak, 2);

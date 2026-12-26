@@ -300,7 +300,7 @@ static void editingWhileAnotherThreadRenders() {
     RandomEditor ed{h, std::mt19937(7), {}};
     const auto demo = buildDemo(h.rack());
     ed.protect = {demo.out};
-    ed.everything = true;
+    ed.everything = ed.songs = true;
     ed.maxDevices = 40;
     h.engine->setPlaying(true);
     h.engine->start();

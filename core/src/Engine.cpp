@@ -74,6 +74,7 @@ void Engine::prepare(double sr) {
     hostDriven_ = false;
     seenLocate_ = locateCount_.load() - 1;  // apply the current locate point on the next render
     rack_.setSampleRate(sr);
+    player_.reset(), countLeft_ = 0, clickLevel_ = 0.f;
     dirty_ = true;
 }
 
@@ -91,12 +92,38 @@ void Engine::stop() {
         delete active_;
         active_ = g;
     }
+    const CompiledSong* s = nullptr;
+    while (incomingSong_.pop(s)) {
+        if (player_.song()) retiredSong_.push(player_.song());
+        player_.adopt(s);
+    }
     collect();
 }
 
 void Engine::collect() {
     RenderGraph* g = nullptr;
     while (retired_.pop(g)) delete g;
+    const CompiledSong* s = nullptr;
+    while (retiredSong_.pop(s)) for (auto& k : songs_) if (k.get() == s) k.reset();
+}
+
+// Songs travel separately from the graph, so editing notes never rebuilds or fades anything.
+bool Engine::publishSong() {
+    if (songVersion_ == rack_.songVersion()) return true;
+    for (auto& k : songs_) {
+        if (k) continue;
+        k = rack_.compileSong();
+        if (!running_) {
+            const CompiledSong* s = nullptr;
+            while (incomingSong_.pop(s)) for (auto& o : songs_) if (o.get() == s) o.reset();
+            const auto* old = player_.song();
+            player_.adopt(k.get());
+            for (auto& o : songs_) if (old && o.get() == old) o.reset();
+        } else incomingSong_.push(k.get());
+        songVersion_ = rack_.songVersion();
+        return true;
+    }
+    return false;  // all in flight: pump() tries again
 }
 
 void Engine::publish(std::unique_ptr<RenderGraph> g) {
@@ -118,6 +145,7 @@ void Engine::commit() {
 
 bool Engine::pump() {
     collect();
+    const bool sent = publishSong();
     if (!running_) {
         if (dirty_ || (latest_ && latest_->needsCleanup)) {
             if (auto g = compile(rack_, latest_, {0})) publish(std::move(g));
@@ -126,7 +154,7 @@ bool Engine::pump() {
         return true;
     }
     if (latest_ && settled_.load(std::memory_order_acquire) != latest_->serial) return false;  // still fading
-    if (!dirty_ && !(latest_ && latest_->needsCleanup)) return true;
+    if (!dirty_ && !(latest_ && latest_->needsCleanup)) return sent;
     const int fade = static_cast<int>(fadeMs_ * 0.001 * sampleRate_);
     if (auto g = compile(rack_, latest_, {fade})) publish(std::move(g));
     dirty_ = false;
@@ -171,9 +199,47 @@ void Engine::hostParam(DeviceId id, int index, float v, int frame) {
     if (hostParamCount_ < kMaxHostEvents) hostParam_[hostParamCount_++] = {id, index, v, frame};
 }
 
+void Engine::capture(const Event& e, int offset) {
+    if (e.type != Event::NoteOn && e.type != Event::NoteOff) return;
+    ProcessContext now;
+    now.sampleRate = sampleRate_, now.transport = transport_;
+    if (!transport_.playing) {  // just ahead of the first beat counts as on it
+        if (countLeft_ <= 0 || static_cast<double>(countLeft_) > 15.0 * sampleRate_ / bpm_.load()) return;
+        captured_.push({transport_.anchorPpq, e.number, e.type == Event::NoteOn ? std::max(e.value, 0.008f) : 0.f});
+        return;
+    }
+    captured_.push({now.ppqAt(position_ + e.offset - offset), e.number, e.type == Event::NoteOn ? std::max(e.value, 0.008f) : 0.f});
+}
+
+// The metronome is added after the rack, so it never reaches an effect or an export.
+void Engine::clicks(float* const* out, int done, int frames) {
+    const double beat = 60.0 * sampleRate_ / transport_.bpm;
+    const bool counting = countLeft_ > 0;
+    if (!counting && !(transport_.playing && click_.load(std::memory_order_relaxed)) && clickLevel_ < 1e-4f) return;
+    const float fall = std::exp(-1.f / static_cast<float>(0.012 * sampleRate_));
+    ProcessContext c;
+    c.sampleRate = sampleRate_, c.transport = transport_;
+    for (int i = 0; i < frames; ++i) {
+        double now = 0.0, before = -1.0;
+        if (counting) now = static_cast<double>(countTotal_ - countLeft_ + i) / beat, before = now - 1.0 / beat;
+        else if (transport_.playing && click_.load(std::memory_order_relaxed)) now = c.ppqAt(position_ + i) + 1e-7, before = position_ + i == transport_.anchorPos ? now - 1e-6 : c.ppqAt(position_ + i - 1) + 1e-7;
+        else now = before = 0.5;
+        if (std::floor(now) != std::floor(before)) {
+            clickLevel_ = 0.3f, clickPhase_ = 0.f;
+            clickPitch_ = static_cast<float>((static_cast<std::int64_t>(std::floor(now)) % 4 == 0 ? 1760.0 : 1174.7) / sampleRate_);
+        }
+        const float y = clickLevel_ * std::sin(6.2831853f * clickPhase_);
+        clickPhase_ += clickPitch_, clickPhase_ -= std::floor(clickPhase_), clickLevel_ *= fall;
+        out[0][done + i] += y, out[1][done + i] += y;
+    }
+}
+
 void Engine::updateTransport() {
     if (hostDriven_) return;
-    const bool play = playing_.load(std::memory_order_relaxed);
+    bool play = playing_.load(std::memory_order_relaxed);
+    if (!play) countLeft_ = 0;
+    else if (!transport_.playing && !countLeft_ && countIn_.load() > 0) countTotal_ = countLeft_ = static_cast<std::int64_t>(std::lround(countIn_.load() * 60.0 * sampleRate_ / bpm_.load()));
+    if (countLeft_ > 0) play = false;  // render() starts the song on the exact sample
     const double bpm = bpm_.load(std::memory_order_relaxed);
     const auto loc = locateCount_.load(std::memory_order_acquire);
     if (play == transport_.playing && bpm == transport_.bpm && loc == seenLocate_) return;
@@ -190,6 +256,12 @@ void Engine::render(const float* const* in, float* const* out, int frames) {
     [[maybe_unused]] DenormalGuard guard;
     for (int c = 0; c < 2; ++c) std::fill_n(out[c], frames, 0.f);
     updateTransport();
+
+    const CompiledSong* s = nullptr;
+    while (incomingSong_.pop(s)) {
+        if (player_.song()) retiredSong_.push(player_.song());
+        player_.adopt(s);
+    }
 
     int done = 0, nextMidi = 0, nextParam = 0;
     bool live = true;
@@ -210,6 +282,16 @@ void Engine::render(const float* const* in, float* const* out, int frames) {
         }
         int n = std::min(kGrid - offset, frames - done);
         if (nextParam < hostParamCount_) n = std::min(n, hostParam_[nextParam].frame - done);
+        if (countLeft_ > 0) n = static_cast<int>(std::min<std::int64_t>(n, countLeft_));
+        const auto* song = player_.song();
+        if (song && song->loop && !hostDriven_ && transport_.playing && transport_.anchorPpq < song->loopEnd) {
+            auto turn = SongPlayer::sampleOf(transport_, sampleRate_, song->loopEnd);
+            if (position_ >= turn) {
+                transport_.anchorPpq = song->loopStart, transport_.anchorPos = position_;
+                turn = SongPlayer::sampleOf(transport_, sampleRate_, song->loopEnd);
+            }
+            n = static_cast<int>(std::min<std::int64_t>(n, turn - position_));
+        }
 
         gridEvents_.clear();
         Event e;
@@ -238,6 +320,10 @@ void Engine::render(const float* const* in, float* const* out, int frames) {
             if (decode(waiting_.m, e)) e.offset = static_cast<std::uint8_t>(offset), directEvents_.push(e);
             waiting_.id = 0;
         }
+        if (recording_.load(std::memory_order_relaxed)) {
+            for (int k = 0; k < gridEvents_.size(); ++k) capture(gridEvents_[k], offset);
+            for (int k = 0; k < directEvents_.size(); ++k) capture(directEvents_[k], offset);
+        }
 
         if (active_) {
             ProcessContext ctx;
@@ -252,12 +338,16 @@ void Engine::render(const float* const* in, float* const* out, int frames) {
             ctx.hostOut = out;
             ctx.hostOffset = done;
             ctx.hostEvents = &gridEvents_;
+            player_.advance(ctx, *active_);
+            ctx.song = &player_;
             active_->process(ctx);
             if (active_->age >= active_->transition)
                 settled_.store(active_->serial, std::memory_order_release);
         }
+        clicks(out, done, n);
         position_ += n;
         done += n;
+        if (countLeft_ > 0 && (countLeft_ -= n) == 0) transport_.playing = true, transport_.anchorPos = position_;
     }
     hostMidiCount_ = hostParamCount_ = 0;
     ppq_.store(transport_.playing ? transport_.anchorPpq + static_cast<double>(position_ - transport_.anchorPos) * transport_.bpm / (60.0 * sampleRate_) : transport_.anchorPpq, std::memory_order_relaxed);

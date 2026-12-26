@@ -55,6 +55,8 @@ struct Transport {
     std::int64_t anchorPos = 0;
 };
 
+class SongPlayer;
+
 struct ProcessContext {
     int section = 0;           // which signal path to run
     int offset = 0;            // first sample of this chunk within the grid block
@@ -68,6 +70,7 @@ struct ProcessContext {
     const EventBuf* hostEvents = nullptr;   // offsets are grid-relative
     std::uint32_t directTarget = 0;         // a device played by hand, whatever is patched to it
     const EventBuf* directEvents = nullptr;
+    const SongPlayer* song = nullptr;       // notes the song plays in this chunk
 
     int end() const { return offset + frames; }
     double ppqAt(std::int64_t pos) const {  // pure function of position: no drift

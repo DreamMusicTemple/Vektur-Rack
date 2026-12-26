@@ -1,5 +1,6 @@
 #include <algorithm>
 
+#include "vektur/Bounce.h"
 #include "vektur/Engine.h"
 #include "vektur/Factory.h"
 #include "vektur/Project.h"
@@ -12,6 +13,8 @@ struct vk_engine {
     std::vector<std::string> types;
     std::unique_ptr<Engine> engine;
     std::string text, notes;
+    Take take;
+    std::unique_ptr<Bounce> bounce;
     std::vector<RackState> undo, redo;
     std::vector<std::pair<std::string, std::shared_ptr<const Sample>>> library;
     void remember(const std::shared_ptr<const Sample>& s) {
@@ -158,6 +161,71 @@ const char* vk_load_wav(vk_engine* e, uint32_t d, int32_t i, const char* path) {
     return e->engine->rack().setSample(d, i, std::move(s)) ? nullptr : "This device has no such sample slot";
 }
 bool vk_clear_sample(vk_engine* e, uint32_t d, int32_t i) { return e->engine->rack().setSample(d, i, nullptr); }
+const char* vk_song_text(vk_engine* e) { return e->say(songText(e->engine->rack().song())); }
+bool vk_set_song_text(vk_engine* e, const char* j) {
+    Song s;
+    if (!j || !readSong(j, s)) return false;
+    e->engine->rack().setSong(std::move(s)), e->engine->pump();
+    return true;
+}
+double vk_song_length(const vk_engine* e) { return e->engine->rack().song().length(); }
+int32_t vk_split_clip(vk_engine* e, int32_t c, double at) {
+    auto s = e->engine->rack().song();
+    const int id = splitClip(s, c, at);
+    if (id) e->engine->rack().setSong(std::move(s)), e->engine->pump();
+    return id;
+}
+bool vk_quantise_clip(vk_engine* e, int32_t c, double grid, float strength) {
+    auto s = e->engine->rack().song();
+    auto* x = s.clip(c);
+    if (x) quantise(*x, grid, strength), e->engine->rack().setSong(std::move(s)), e->engine->pump();
+    return x != nullptr;
+}
+bool vk_transpose_clip(vk_engine* e, int32_t c, int32_t n) {
+    auto s = e->engine->rack().song();
+    auto* x = s.clip(c);
+    if (x) transpose(*x, n), e->engine->rack().setSong(std::move(s)), e->engine->pump();
+    return x != nullptr;
+}
+void vk_set_count_in(vk_engine* e, int32_t b) { e->engine->setCountIn(b); }
+void vk_set_click(vk_engine* e, bool on) { e->engine->setClick(on); }
+void vk_set_recording(vk_engine* e, bool on) { e->engine->setRecording(on); }
+int32_t vk_captured(vk_engine* e, double* o, int32_t max) {
+    int32_t n = 0;
+    for (Captured c; n < max && e->engine->captured(c); ++n) o[3 * n] = c.at, o[3 * n + 1] = c.note, o[3 * n + 2] = static_cast<double>(c.velocity);
+    return n;
+}
+void vk_take_begin(vk_engine* e) { e->take.begin(e->engine->rack().song()); }
+void vk_take_note(vk_engine* e, double at, int32_t note, float v) { e->take.add({at, note, v}); }
+int32_t vk_take_finish(vk_engine* e, int32_t track, double now) {
+    auto s = e->engine->rack().song();
+    const int id = e->take.finish(s, track, now);
+    if (id) e->engine->rack().setSong(std::move(s)), e->engine->pump();
+    return id;
+}
+void vk_write_automation(vk_engine* e, uint32_t d, int32_t p, const double* v, int32_t n) {
+    auto s = e->engine->rack().song();
+    std::vector<SongPoint> points;
+    for (int32_t k = 0; v && k < n; ++k) points.push_back({v[2 * k], static_cast<float>(v[2 * k + 1])});
+    writeAutomation(s, d, p, std::move(points)), e->engine->rack().setSong(std::move(s)), e->engine->pump();
+}
+float vk_position_of(const vk_engine* e, uint32_t d, int32_t p, float v) {
+    auto* x = device(e, d);
+    const int k = x ? x->paramIndex(p) : -1;
+    return k < 0 ? 0.f : x->desc.params[static_cast<std::size_t>(k)].toPosition(v);
+}
+float vk_value_at(const vk_engine* e, uint32_t d, int32_t p, float v) {
+    auto* x = device(e, d);
+    const int k = x ? x->paramIndex(p) : -1;
+    return k < 0 ? 0.f : x->desc.params[static_cast<std::size_t>(k)].fromPosition(v);
+}
+int64_t vk_bounce_begin(vk_engine* e, double sr, double from, double to, double tail) {
+    e->bounce = std::make_unique<Bounce>(e->registry, e->state(), sr, from, to, tail);
+    return e->bounce->frames();
+}
+int32_t vk_bounce_next(vk_engine* e, float* l, float* r, int32_t max) { return e->bounce ? e->bounce->next(l, r, max) : 0; }
+void vk_bounce_end(vk_engine* e) { e->bounce.reset(); }
+
 bool vk_can_switch(const vk_engine* e, uint32_t d) { auto* x = device(e, d); return x && x->canSwitch(); }
 bool vk_set_on(vk_engine* e, uint32_t d, bool on) { auto* x = e->engine->rack().find(d); if (!x || !x->canSwitch()) return false; x->on.store(on); return true; }
 bool vk_is_on(const vk_engine* e, uint32_t d) { auto* x = device(e, d); return x && x->on.load(); }

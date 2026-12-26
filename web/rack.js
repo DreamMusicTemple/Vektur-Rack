@@ -6,6 +6,7 @@ const LOOK = { inst: ['#c8361f', '#fff3df'], drum: ['#e9ae1e', '#221a10'], seq: 
 const FAMILY = [['Instruments', /^inst\.(?!impact|samplecore|slice)/], ['Drums and samples', /^inst\.(impact|samplecore|slice)/], ['Sequencers and players', /^(seq|play)\./], ['Effects', /^fx\./], ['Dynamics and mixing', /^(dyn|mix)\./], ['Recording and metering', /^util\.(rec|ana)/], ['Modulation and macros', /^(mod|macro)\./], ['Routing', /^(util\.(?!rec|ana)|io\.)/], ['Engine test devices', /^test\./]];
 const look = t => LOOK[/impact|samplecore|slicework/.test(t) ? 'drum' : t.split('.')[0]];
 const view = {};  // per device: page, pad, step page, octave, mode
+let song, inSong = false;
 let v, rear = false, playing = false, octave = 4, selected = 0, list = [], drag = null;
 const P = {};  // parameter descriptions by type
 
@@ -119,7 +120,7 @@ function draw() {
     const g = v.group(d.group), all = list.filter(x => x.group === g.id), shown = g.open || rear ? all : all.filter(x => x.type === 'macro.nexus');
     return `<section class="box" data-g="${g.id}"><div class="boxtop"><button type="button" data-fold="${g.id}" aria-expanded="${g.open || rear}"${rear ? ' disabled' : ''}>${g.open || rear ? '▾' : '▸'} ${esc(g.name)}<small>${all.length} devices</small></button><button type="button" data-play="${g.id}" aria-pressed="${all.some(x => x.id === selected)}">Play</button><button type="button" data-box="${g.id}" aria-label="${esc(g.name)} menu">⋯</button></div>${shown.map(unit).join('') || '<p class="say">Open it and add a NEXUS to have knobs here.</p>'}</section>`;
   }).join('') + (rear ? '<svg id="cables" aria-hidden="true"></svg>' : '');
-  $('#tempo').value = Math.round(v.x.vk_tempo(v.e));
+  $('#tempo').value = Math.round(v.x.vk_tempo(v.e)), song?.stale();
   if (rear) cables();
   v.watch(list.filter(d => /^(util\.(ana|rec)|mix\.studio64)/.test(d.type)).map(d => d.id));
   keep();
@@ -244,7 +245,8 @@ function menuSheet(d) {
 }
 function valueSheet(d, p) {
   const sources = list.filter(x => x.type === 'macro.nexus' && x.id !== d.id).flatMap(x => v.ports(x.id, true)), now = v.links.find(m => m.target === d.id && m.param === p.id);
-  const f = ask(p.name, `<p id="now">${esc(show(d, p, v.get(d.id, p.id)))}</p><input type="range" min="0" max="1" step="any" value="${pos(p, v.get(d.id, p.id))}" aria-label="${esc(p.name)}"><button value="def">Reset to ${esc(show(d, p, p.def))}</button>${sources.length ? `<h4>Macro control</h4><select id="mac" aria-label="Macro control"><option value="">None</option>${sources.map((s, k) => `<option value="${k}"${now && now.source === s.device && now.output === s.i ? ' selected' : ''}>${esc(nameOf(s.device))}: ${esc(s.name)}</option>`).join('')}</select>` : '<p>Add NEXUS Macros to move several controls with one knob.</p>'}`, r => {
+  const f = ask(p.name, `<p id="now">${esc(show(d, p, v.get(d.id, p.id)))}</p><input type="range" min="0" max="1" step="any" value="${pos(p, v.get(d.id, p.id))}" aria-label="${esc(p.name)}"><button value="def">Reset to ${esc(show(d, p, p.def))}</button>${sources.length ? `<h4>Macro control</h4><select id="mac" aria-label="Macro control"><option value="">None</option>${sources.map((s, k) => `<option value="${k}"${now && now.source === s.device && now.output === s.i ? ' selected' : ''}>${esc(nameOf(s.device))}: ${esc(s.name)}</option>`).join('')}</select>` : '<p>Add NEXUS Macros to move several controls with one knob.</p>'}<button value="auto">Automate in the song<small>Draw how it moves over time</small></button>`, r => {
+    if (r === 'auto') return song.automate(d.id, p.id), showSong(true);
     if (r === 'def') v.x.vk_checkpoint(v.e), v.set(d.id, p.id, p.def);
     const m = f.querySelector('#mac');
     if (m) { const was = now ? sources.findIndex(s => s.device === now.source && s.i === now.output) : -1, to = m.value === '' ? -1 : +m.value; if (was !== to) v.edit((x, e) => { if (now) x.vk_remove_macro(e, now.id); if (to >= 0) x.vk_add_macro(e, sources[to].device, sources[to].i, d.id, p.id, 0, 1); }); }
@@ -257,7 +259,7 @@ function valueSheet(d, p) {
 // ---- Touch and mouse
 const host = el => { const u = el.closest?.('.unit'); return u && list.find(d => d.id === +u.dataset.d); };
 function turn(k, d, p, x) {
-  v.set(d.id, p.id, x), k.style.setProperty('--a', pos(p, x) * 280 - 140 + 'deg'), k.setAttribute('aria-valuenow', x), k.setAttribute('aria-valuetext', show(d, p, x));
+  song.touch(d.id, p.id, pos(p, x)), v.set(d.id, p.id, x), k.style.setProperty('--a', pos(p, x) * 280 - 140 + 'deg'), k.setAttribute('aria-valuenow', x), k.setAttribute('aria-valuetext', show(d, p, x));
   const n = k.nextElementSibling; n.dataset.name ??= n.textContent, n.textContent = show(d, p, x);
   clearTimeout(k.t), k.t = setTimeout(() => n.textContent = n.dataset.name, 900), keep();
 }
@@ -403,12 +405,21 @@ addEventListener('keydown', e => { if (!v || e.repeat || e.metaKey || e.ctrlKey 
 addEventListener('keyup', e => { const i = TYPE.indexOf(e.key), t = typed.get(i); if (t) note(t.n, false, t.to), typed.delete(i); });
 
 // ---- Header
-$('#play').onclick = async () => { await v.start(); playing = !playing, v.live('vk_set_playing', playing ? 1 : 0); if (playing) v.live('vk_locate', 0); $('#play').textContent = playing ? 'Stop' : 'Play', $('#play').setAttribute('aria-pressed', playing); };
+async function run(on, countIn = 0) {
+  await v.start(), playing = on;
+  if (on) v.live('vk_locate', song.cursor), v.live('vk_set_count_in', countIn);
+  v.live('vk_set_playing', on ? 1 : 0);
+  if (!on) song.stopped(), v.live('vk_locate', song.cursor);
+  $('#play').textContent = on ? 'Stop' : 'Play', $('#play').setAttribute('aria-pressed', on);
+}
+function showSong(on) { inSong = on, $('#song').hidden = !on, rack.hidden = on, $('#tosong').setAttribute('aria-pressed', on); if (on) song.open(); else draw(); scrollTo(0, 0); }
+$('#tosong').onclick = () => showSong(!inSong);
+$('#play').onclick = () => run(!playing);
 const tempo = t => { t = Math.min(300, Math.max(20, t || 120)), v.both('vk_set_tempo', t), $('#tempo').value = Math.round(t), keep(); };
 $('#tempo').onchange = e => tempo(+e.target.value), $('#slower').onclick = () => tempo(+$('#tempo').value - 2), $('#faster').onclick = () => tempo(+$('#tempo').value + 2);
-$('#flip').onclick = e => { rack.classList.add('turn'); setTimeout(() => { rear = !rear, e.target.textContent = rear ? 'Front' : 'Rear', e.target.setAttribute('aria-pressed', rear), draw(), rack.classList.remove('turn'), setTimeout(() => rear && cables(), 200); }, 160); };
-for (const [b, f] of [['undo', 'vk_undo'], ['redo', 'vk_redo']]) $('#' + b).onclick = () => { if (v.x[f](v.e)) v.sync(), draw(); };
-$('#add').onclick = addSheet, $('#racks').onclick = rackSheet;
+$('#flip').onclick = e => { if (inSong) return showSong(false); rack.classList.add('turn'); setTimeout(() => { rear = !rear, e.target.textContent = rear ? 'Front' : 'Rear', e.target.setAttribute('aria-pressed', rear), draw(), rack.classList.remove('turn'), setTimeout(() => rear && cables(), 200); }, 160); };
+for (const [b, f] of [['undo', 'vk_undo'], ['redo', 'vk_redo']]) $('#' + b).onclick = () => { if (v.x[f](v.e)) v.sync(), draw(), song.open(); };
+$('#add').onclick = () => { if (inSong) showSong(false); addSheet(); }, $('#racks').onclick = rackSheet;
 addEventListener('resize', () => { keys(); if (rear && v) cables(); });
 
 let lastStep = -1;
@@ -423,7 +434,7 @@ function tick() {
       g.querySelectorAll('.now').forEach(c => c.classList.remove('now')), g.querySelectorAll(`[data-step="${s}"]`).forEach(c => c.classList.add('now'));
     }
   }
-  live(), v.pollTakes(), requestAnimationFrame(tick);
+  live(), song.tick(playing), v.pollTakes(), requestAnimationFrame(tick);
 }
 
 async function boot(saved) {
@@ -432,7 +443,9 @@ async function boot(saved) {
   if (!text) try { text = localStorage.getItem('vektur-rack'); } catch {}
   if (!text || v.load(text)) v.x.vk_open_template(v.e, 0), v.sync();
   v.onTake = id => { v.set(id, 0, 0), one(id), keep(); };
-  keys(), draw(), tick();
+  song = window.song = new SongView({ v, ask, esc, look, keep, run, params, pos, show, list: () => list, name: nameOf, select: id => selected = id, selected: () => selected, playing: () => playing, visible: () => inSong,
+    knob: (id, p, at) => { const k = rack.hidden ? null : rack.querySelector(`[data-d="${id}"] .knob[data-p="${p.id}"]`); if (k && drag?.k !== k) k.style.setProperty('--a', at * 280 - 140 + 'deg'); } });
+  keys(), draw(), song.open(), tick();
 }
 const hot = window.claude?.hot;
 hot?.snapshot(() => ({ text: v?.text() }));

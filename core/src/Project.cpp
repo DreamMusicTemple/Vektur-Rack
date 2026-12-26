@@ -2,7 +2,9 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -120,10 +122,60 @@ bool writeFile(const std::string& path, const void* data, std::size_t size) {
     return (std::fclose(f) == 0) && ok && std::rename(temp.c_str(), path.c_str()) == 0;
 }
 
+Song songFrom(const Json& j) {
+    Song s;
+    const auto id = [](const Json& v) { return v.number >= 0 && v.number < 4e9 ? static_cast<DeviceId>(v.number) : 0; };
+    if (const auto& l = j["loop"].list; l.size() == 3) s.loop = l[0].number > 0.5, s.loopStart = l[1].number, s.loopEnd = l[2].number;
+    for (const auto& t : j["tracks"].list) {
+        SongTrack x;
+        x.id = static_cast<int>(std::clamp(t["id"].number, 0.0, 1e9)), x.device = id(t["device"]), x.name = t["name"].text, x.mute = t["mute"].number > 0.5, x.solo = t["solo"].number > 0.5;
+        for (const auto& c : t["clips"].list) {
+            SongClip y;
+            y.id = static_cast<int>(std::clamp(c["id"].number, 0.0, 1e9)), y.at = c["at"].number, y.length = c["length"].number, y.repeat = c["repeat"].number, y.name = c["name"].text;
+            for (const auto& n : c["notes"].list)
+                if (n.list.size() == 4 && std::fabs(n.list[2].number) < 1000.0) y.notes.push_back({n.list[0].number, n.list[1].number, static_cast<int>(n.list[2].number), static_cast<float>(n.list[3].number)});
+            x.clips.push_back(std::move(y));
+        }
+        s.tracks.push_back(std::move(x));
+    }
+    for (const auto& l : j["lanes"].list) {
+        SongLane x;
+        x.device = id(l["device"]), x.param = static_cast<int>(std::clamp(l["param"].number, -1.0, 1e9)), x.on = l["off"].number < 0.5;
+        for (const auto& p : l["points"].list) if (p.list.size() == 2) x.points.push_back({p.list[0].number, static_cast<float>(p.list[1].number)});
+        s.lanes.push_back(std::move(x));
+    }
+    normalise(s);
+    return s;
+}
+
 // Brings an older project up to date, one version at a time. Add a case per format change.
 bool migrate(Json&, int version) { return version == kProjectVersion; }
 
 }  // namespace
+
+std::string songText(const Song& s) {
+    std::string o = "{\"loop\":[" + std::string(s.loop ? "1," : "0,") + number(s.loopStart) + "," + number(s.loopEnd) + "],\"tracks\":[";
+    const auto comma = [&] { if (o.back() != '[') o += ","; };
+    for (const auto& t : s.tracks) {
+        comma();
+        o += "\n{\"id\":" + std::to_string(t.id) + ",\"device\":" + std::to_string(t.device) + ",\"name\":" + quote(t.name) + (t.mute ? ",\"mute\":true" : "") + (t.solo ? ",\"solo\":true" : "") + ",\"clips\":[";
+        for (const auto& c : t.clips) {
+            comma();
+            o += "\n{\"id\":" + std::to_string(c.id) + ",\"at\":" + number(c.at) + ",\"length\":" + number(c.length) + ",\"repeat\":" + number(c.repeat) + ",\"name\":" + quote(c.name) + ",\"notes\":[";
+            for (const auto& n : c.notes) comma(), o += "[" + number(n.at) + "," + number(n.length) + "," + std::to_string(n.note) + "," + number(static_cast<double>(n.velocity)) + "]";
+            o += "]}";
+        }
+        o += "]}";
+    }
+    o += "],\"lanes\":[";
+    for (const auto& l : s.lanes) {
+        comma();
+        o += "\n{\"device\":" + std::to_string(l.device) + ",\"param\":" + std::to_string(l.param) + (l.on ? "" : ",\"off\":true") + ",\"points\":[";
+        for (const auto& p : l.points) comma(), o += "[" + number(p.at) + "," + number(static_cast<double>(p.value)) + "]";
+        o += "]}";
+    }
+    return o + "]}";
+}
 
 // The content hash means a save never overwrites audio the previous version needs.
 std::string sampleFileName(const Sample& s) {
@@ -166,7 +218,9 @@ ProjectText writeProject(const RackState& s) {
         o += (first ? "\n[" : ",\n[") + std::to_string(m.source) + "," + std::to_string(m.output) + "," + std::to_string(m.target) + "," + std::to_string(m.param) + "," + number(static_cast<double>(m.low)) + "," + number(static_cast<double>(m.high)) + "]", first = false;
     o += "],\n\"groups\":[", first = true;
     for (const auto& g : s.groups) o += (first ? "\n[" : ",\n[") + std::to_string(g.id) + "," + quote(g.name) + (g.open ? ",1]" : ",0]"), first = false;
-    o += "]\n}\n";
+    o += "]";
+    if (!s.song.empty()) o += ",\n\"song\":" + songText(s.song);
+    o += "\n}\n";
     return p;
 }
 
@@ -203,7 +257,15 @@ bool readProject(const std::string& text, const SampleLoader& load, RackState& o
         if (m.list.size() == 6) s.macros.push_back({0, static_cast<DeviceId>(m.list[0].number), static_cast<int>(m.list[1].number), static_cast<DeviceId>(m.list[2].number), static_cast<int>(m.list[3].number), static_cast<float>(m.list[4].number), static_cast<float>(m.list[5].number), nullptr});
     for (const auto& g : j["groups"].list)
         if (g.list.size() == 3 && g.list[0].number >= 1 && g.list[0].number < 1e6) s.groups.push_back({static_cast<int>(g.list[0].number), g.list[1].text, g.list[2].number > 0.5});
+    s.song = songFrom(j["song"]);
     out = std::move(s);
+    return true;
+}
+
+bool readSong(const std::string& text, Song& out) {
+    Json j;
+    if (!Parser(text).parse(j) || j.kind != Json::Object) return false;
+    out = songFrom(j);
     return true;
 }
 

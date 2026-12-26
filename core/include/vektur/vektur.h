@@ -77,6 +77,31 @@ bool vk_set_sample(vk_engine *, uint32_t device, int32_t slot, const char *name,
 const char *vk_load_wav(vk_engine *, uint32_t device, int32_t slot, const char *path); /* NULL on success */
 bool vk_clear_sample(vk_engine *, uint32_t device, int32_t slot);
 
+/* The song: tracks of note clips, automation and a loop, as JSON in the project format.
+   Positions are in quarter notes. Setting it replaces the whole song; it is tidied on the way in. */
+const char *vk_song_text(vk_engine *);
+bool vk_set_song_text(vk_engine *, const char *json);
+double vk_song_length(const vk_engine *);
+int32_t vk_split_clip(vk_engine *, int32_t clip, double at);        /* id of the right part, or 0 */
+bool vk_quantise_clip(vk_engine *, int32_t clip, double grid, float strength);
+bool vk_transpose_clip(vk_engine *, int32_t clip, int32_t semitones);
+void vk_set_count_in(vk_engine *, int32_t beats);
+void vk_set_click(vk_engine *, bool on);
+/* Recording notes: switch capture on, read them out regularly, feed them to a take, then finish it. */
+void vk_set_recording(vk_engine *, bool on);
+int32_t vk_captured(vk_engine *, double *out, int32_t max);          /* position, note, velocity; velocity 0 is a release */
+void vk_take_begin(vk_engine *);
+void vk_take_note(vk_engine *, double at, int32_t note, float velocity);
+int32_t vk_take_finish(vk_engine *, int32_t track, double now);      /* the clip's id, or 0 when nothing was played */
+/* Automation: positions and control positions (0..1) in pairs, replacing what lies under them. */
+void vk_write_automation(vk_engine *, uint32_t device, int32_t param, const double *pairs, int32_t count);
+float vk_position_of(const vk_engine *, uint32_t device, int32_t param, float value);
+float vk_value_at(const vk_engine *, uint32_t device, int32_t param, float position);
+/* Rendering to audio, faster than real time. Begin returns the length in frames. */
+int64_t vk_bounce_begin(vk_engine *, double sample_rate, double from, double to, double tail_seconds);
+int32_t vk_bounce_next(vk_engine *, float *left, float *right, int32_t max);
+void vk_bounce_end(vk_engine *);
+
 /* On/off switch. Off passes audio through effects and silences sources. */
 bool vk_can_switch(const vk_engine *, uint32_t device);
 bool vk_set_on(vk_engine *, uint32_t device, bool on);

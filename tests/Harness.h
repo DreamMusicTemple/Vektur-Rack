@@ -50,9 +50,32 @@ struct RandomEditor {  // the edits a user could make, as fast as possible
     vektur::RackState saved;
     long accepted = 0, loops = 0;
     int maxDevices = 24;
+    bool songs = false;       // also edits and plays the song
     bool everything = false;  // any device, any parameter value
     int pick(int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); }
+    void sing() {  // change the song under a playing engine
+        auto& r = h.rack();
+        if (r.devices().empty()) return;
+        auto s = r.song();
+        const auto any = [&] { return r.devices()[static_cast<std::size_t>(pick(static_cast<int>(r.devices().size())))]; };
+        if (s.tracks.size() < 6) {
+            vektur::SongTrack t;
+            t.device = any()->id;
+            vektur::SongClip c;
+            c.at = pick(8), c.length = 1 + pick(8), c.repeat = pick(3);
+            for (int k = 0; k < 12; ++k) c.notes.push_back({pick(32) / 8.0, 0.1 + pick(20) / 10.0, 30 + pick(60), 0.8f});
+            t.clips.push_back(c), s.tracks.push_back(t);
+        } else s.tracks.erase(s.tracks.begin() + pick(6));
+        if (const auto x = any(); everything && !x->desc.params.empty())
+            vektur::writeAutomation(s, x->id, x->desc.params[static_cast<std::size_t>(pick(static_cast<int>(x->desc.params.size())))].id, {{pick(4) * 1.0, 0.1f}, {4.0 + pick(4), 0.9f}});
+        if (s.lanes.size() > 8) s.lanes.erase(s.lanes.begin());
+        s.loop = pick(2), s.loopStart = pick(4), s.loopEnd = s.loopStart + 1 + pick(4);
+        r.setSong(s);
+        h.engine->setPlaying(pick(8) != 0), h.engine->setClick(pick(2)), h.engine->setCountIn(pick(2)), h.engine->setRecording(pick(2));
+        for (vektur::Captured c; h.engine->captured(c);) {}
+    }
     void step() {
+        if (songs && pick(12) == 0) sing();
         auto& r = h.rack();
         const auto& d = r.devices();
         const int what = pick(100);

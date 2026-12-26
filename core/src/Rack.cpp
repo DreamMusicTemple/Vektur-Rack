@@ -138,6 +138,8 @@ bool Rack::remove(DeviceId id) {
                   cables_.end());
     macros_.erase(std::remove_if(macros_.begin(), macros_.end(), [&](const Macro& m) { return m.source == id || m.target == id; }), macros_.end());
     devices_.erase(it);
+    for (auto& t : song_.tracks) if (t.device == id) t.device = 0, ++songVersion_;  // the notes stay, ready for another instrument
+    if (const auto end = std::remove_if(song_.lanes.begin(), song_.lanes.end(), [&](const SongLane& l) { return l.device == id; }); end != song_.lanes.end()) song_.lanes.erase(end, song_.lanes.end()), ++songVersion_;
     return true;
 }
 
@@ -234,6 +236,35 @@ bool Rack::removeMacro(std::uint32_t id) {
     return true;
 }
 
+void Rack::setSong(Song s) {
+    normalise(s);
+    song_ = std::move(s), ++songVersion_;
+}
+
+std::shared_ptr<CompiledSong> Rack::compileSong() const {
+    auto c = std::make_shared<CompiledSong>();
+    c->loop = song_.loop, c->loopStart = song_.loopStart, c->loopEnd = song_.loopEnd;
+    const bool solo = std::any_of(song_.tracks.begin(), song_.tracks.end(), [](const auto& t) { return t.solo; });
+    int room = kMaxSongNotes;
+    for (const auto& t : song_.tracks) {
+        const auto* d = find(t.device);
+        if (!d || t.mute || (solo && !t.solo)) continue;
+        CompiledSong::Track x{t.id, t.device, {}};
+        for (const auto& clip : t.clips)
+            for (const auto& n : flatten(clip)) if (room-- > 0) x.notes.push_back({n.at, n.at + n.length, static_cast<std::uint8_t>(n.note), n.velocity});
+        std::stable_sort(x.notes.begin(), x.notes.end(), [](const auto& a, const auto& b) { return a.at < b.at; });
+        c->tracks.push_back(std::move(x));
+    }
+    for (const auto& l : song_.lanes) {
+        const auto* d = find(l.device);
+        const int k = d ? d->paramIndex(l.param) : -1;
+        if (k < 0 || !l.on || l.points.empty()) continue;
+        const auto& p = d->desc.params[static_cast<std::size_t>(k)];
+        c->lanes.push_back({l.device, k, p.curve == ParamDesc::Stepped, &p, l.points});
+    }
+    return c;
+}
+
 int Rack::addGroup(const std::string& name) {
     groups_.push_back({nextGroup_, name, true});
     return nextGroup_++;
@@ -253,6 +284,7 @@ bool Rack::setGroup(DeviceId id, int g) {
 
 RackState Rack::extract(int g) const {
     auto s = snapshot();
+    s.song = {};
     std::set<DeviceId> in;
     for (const auto& d : s.devices) if (d.group == g) in.insert(d.id);
     const auto drop = [](auto& v, auto&& gone) { v.erase(std::remove_if(v.begin(), v.end(), gone), v.end()); };
@@ -283,7 +315,7 @@ RackState Rack::snapshot() const {
             if (d->samples[k]) x.samples[static_cast<int>(k)] = d->samples[k];
         s.devices.push_back(std::move(x));
     }
-    s.cables = cables_, s.macros = macros_;
+    s.cables = cables_, s.macros = macros_, s.song = song_;
     for (const auto& g : groups_) if (std::any_of(devices_.begin(), devices_.end(), [&](const auto& d) { return d->group == g.id; })) s.groups.push_back(g);
     return s;
 }
@@ -344,6 +376,10 @@ std::vector<std::string> Rack::restore(const RackState& s) {
     macros_.clear();
     for (const auto& m : s.macros)
         if (!addMacro(m.source, m.output, m.target, m.param, m.low, m.high)) notes.push_back("A macro link was left out");
+    auto song = s.song;
+    for (auto& t : song.tracks) if (!find(t.device)) t.device = 0;
+    song.lanes.erase(std::remove_if(song.lanes.begin(), song.lanes.end(), [&](const SongLane& l) { return !find(l.device); }), song.lanes.end());
+    setSong(std::move(song));
     return notes;
 }
 

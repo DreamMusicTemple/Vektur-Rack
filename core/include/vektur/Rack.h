@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "vektur/Registry.h"
+#include "vektur/Song.h"
 
 namespace vektur {
 
@@ -50,6 +51,7 @@ struct RackState {
     std::vector<Cable> cables;
     std::vector<Macro> macros;
     std::vector<DeviceGroup> groups;
+    Song song;
     double tempo = 120.0;
 };
 
@@ -76,6 +78,11 @@ public:
     std::uint32_t addMacro(DeviceId source, int output, DeviceId target, int paramId, float low, float high);  // 0 on failure
     bool removeMacro(std::uint32_t id);
     const std::vector<Macro>& macros() const { return macros_; }
+
+    const Song& song() const { return song_; }
+    void setSong(Song);                       // tidied on the way in
+    std::uint64_t songVersion() const { return songVersion_; }
+    std::shared_ptr<CompiledSong> compileSong() const;
 
     int addGroup(const std::string& name);
     DeviceGroup* group(int id);
@@ -104,6 +111,8 @@ private:
     std::uint32_t nextMacro_ = 1;
     std::vector<DeviceGroup> groups_;
     int nextGroup_ = 1;
+    Song song_;
+    std::uint64_t songVersion_ = 1;
     std::shared_ptr<Instance> make(const RackState::Device&, DeviceId id, std::vector<std::string>& notes) const;
     static void fill(Instance&, const RackState::Device&);
     DeviceId nextDevice_ = 1;

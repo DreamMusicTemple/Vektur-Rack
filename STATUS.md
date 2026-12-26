@@ -14,6 +14,9 @@
   - Modulation and macros: ORBIT, MODULATION HUB, CURVE (three curves, five targets), TRACER, NEXUS macros, KEY ZONES
   - Recording and metering: AUDIO RECORDER (takes up to 60 seconds, from memory), SPECTRAL ANALYSER
   - Routing: AUDIO BAY, CV BAY, GATE BAY, mixer, splitter, gain, audio and MIDI sockets
+- Song timeline: tracks of note clips that play instruments without cables, repeating clips, looping, splitting,
+  quantising, transposing, automation curves, count-in, metronome, note and knob recording, and rendering to audio.
+  Notes land on the right sample at any buffer size; loops do not drift; tempo rides, edits and jumps leave no hanging notes
 - Tuning within 3 cents and stable output with extreme settings from 44.1 to 192 kHz
 - Samples: WAV loading, automatic slicing, swapping while playing, time-stretch
 - 149 factory presets over 36 devices, saving your own, and five ready-made containers
@@ -24,15 +27,17 @@
 - Four starter racks and three original drum loops
 - Browser rack: front and rear views, patching by drag or list, all devices, keyboard, sample loading
 
-## Compiled, never run
+## Runs in the simulator only
 
-- `apple/`: app shell and AUv3 instrument shell. Both now compile on GitHub's Mac; neither has been run. The app shell is a plain engine test screen; the rack
+- `apple/`: app shell and AUv3 instrument shell. GitHub's Mac archives the app and runs both in an iPad simulator:
+  the plug-in is found, loaded in its own process and plays a note. Neither has run on a real iPad or in another host yet. The app shell is a plain engine test screen; the rack
   interface has been designed and tried in the browser first
 
 ## Not built yet
 
 - The iPad rack interface in Swift
-- Arrangement timeline, piano roll, audio tracks, automation recording
+- Audio tracks on the timeline; tempo changes and time signatures other than 4/4
+- Recording pitch bend, mod wheel and sustain pedal into clips (notes and rack knobs are recorded)
 - Groove channels, song sections, external MIDI device, hosting other AUv3 plug-ins
 - AUv3 effects and the small-rack plug-in
 

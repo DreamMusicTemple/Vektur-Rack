@@ -108,6 +108,33 @@ class Vektur {
     this.withText(name, p => x.vk_set_sample(e, id, slot, p, rate, l, r, n));
     x.free(l), x.free(r), this.sync();
   }
+  // ---- The song
+  song() { return JSON.parse(this.read(this.x.vk_song_text(this.e))); }
+  setSong(s) { this.x.vk_checkpoint(this.e), this.withText(JSON.stringify(s), p => this.x.vk_set_song_text(this.e, p)), this.sendSong(); }
+  sendSong(quiet) {  // quiet: a lane whose knob is being held, so the hand wins over the curve
+    if (!this.node?.port) return;
+    const s = this.song();
+    for (const l of s.lanes) if (quiet?.has(l.device + '/' + l.param)) l.off = true;
+    this.node.port.postMessage({ song: JSON.stringify(s) });
+  }
+  heard() {  // live notes captured since last asked: position, note, velocity
+    if (this.simple) { const { x, e } = this, p = this.caps ??= x.malloc(1536), n = x.vk_captured(e, p, 64); return Array.from(new Float64Array(x.memory.buffer, p, 3 * n)); }
+    const h = this.heard_ ?? []; this.heard_ = []; return h;
+  }
+  async bounce(from, to, tail, progress) {  // renders on a copy of the engine, a little at a time so the page stays alive
+    const { x, e } = this, rate = 48000, total = Number(x.vk_bounce_begin(e, rate, from, to, tail)), n = 8192, l = x.malloc(4 * n), r = x.malloc(4 * n), out = new DataView(new ArrayBuffer(44 + total * 4));
+    const word = (at, s) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+    word(0, 'RIFF'), out.setUint32(4, 36 + total * 4, true), word(8, 'WAVEfmt '), out.setUint32(16, 16, true), out.setUint16(20, 1, true), out.setUint16(22, 2, true), out.setUint32(24, rate, true), out.setUint32(28, rate * 4, true), out.setUint16(32, 4, true), out.setUint16(34, 16, true), word(36, 'data'), out.setUint32(40, total * 4, true);
+    let at = 0, peak = 0;
+    for (let k; (k = x.vk_bounce_next(e, l, r, n)) > 0;) {
+      const a = new Float32Array(x.memory.buffer, l, k), b = new Float32Array(x.memory.buffer, r, k);
+      for (let i = 0; i < k; i++, at++) { peak = Math.max(peak, Math.abs(a[i]), Math.abs(b[i])); out.setInt16(44 + at * 4, Math.max(-1, Math.min(1, a[i])) * 32767, true), out.setInt16(46 + at * 4, Math.max(-1, Math.min(1, b[i])) * 32767, true); }
+      if (progress(at / total) === false) break;
+      await new Promise(f => setTimeout(f));
+    }
+    x.vk_bounce_end(e), x.free(l), x.free(r);
+    return at < total ? null : { blob: new Blob([out], { type: 'audio/wav' }), peak };
+  }
   // ---- Audio
   async start() {
     if (this.ctx) return this.ctx.resume();
@@ -116,7 +143,7 @@ class Vektur {
     try {
       await ctx.audioWorklet.addModule('worklet.js');
       this.node = new AudioWorkletNode(ctx, 'vektur', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm: this.wasm } });
-      this.node.port.onmessage = m => { if (m.data.take) return this.piece(m.data); this.live_ = m.data[3], this.meter = [Math.max(m.data[0], this.meter[0]), Math.max(m.data[1], this.meter[1])], this.beat = m.data[2]; };
+      this.node.port.onmessage = m => { if (m.data.take) return this.piece(m.data); if (m.data.heard) return void (this.heard_ ??= []).push(...m.data.heard); this.live_ = m.data[3], this.meter = [Math.max(m.data[0], this.meter[0]), Math.max(m.data[1], this.meter[1])], this.beat = m.data[2]; };
       this.sync(), this.watch(this.watching ?? []);
     } catch (err) {  // no worklet here: render on the page itself
       const { x, e } = this, size = 1024, a = x.malloc(8 * size), p = x.malloc(8);

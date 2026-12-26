@@ -36,6 +36,10 @@ public:
     MeterValue takeMeter();
     double songPosition() const { return ppq_.load(std::memory_order_relaxed); }  // in quarter notes
     double tempo() const { return bpm_.load(); }
+    void setCountIn(int beats) { countIn_.store(beats); }        // before the next start
+    void setClick(bool on) { click_.store(on); }                 // metronome while playing
+    void setRecording(bool on) { recording_.store(on); }         // capture live notes with their song position
+    bool captured(Captured& c) { return captured_.pop(c); }
     void setFadeMilliseconds(double ms) { fadeMs_ = ms; }
 
     // --- Audio thread -------------------------------------------------------
@@ -51,6 +55,9 @@ private:
 
     void publish(std::unique_ptr<RenderGraph>);
     void collect();
+    bool publishSong();
+    void capture(const Event&, int offset);
+    void clicks(float* const* out, int done, int frames);
     void updateTransport();
 
     Rack rack_;
@@ -75,7 +82,17 @@ private:
     std::atomic<float> meter_[2]{};
     std::atomic<double> ppq_{0.0};
 
+    std::shared_ptr<const CompiledSong> songs_[8];  // keeps each published song until the audio side lets go
+    std::uint64_t songVersion_ = 0;
+    SpscQueue<const CompiledSong*, 8> incomingSong_, retiredSong_;
+    std::atomic<int> countIn_{0};
+    std::atomic<bool> click_{false}, recording_{false};
+    SpscQueue<Captured, 1024> captured_;
+
     // audio side
+    SongPlayer player_;
+    std::int64_t countLeft_ = 0, countTotal_ = 0;
+    float clickPhase_ = 0.f, clickLevel_ = 0.f, clickPitch_ = 0.f;
     RenderGraph* active_ = nullptr;
     std::int64_t position_ = 0;
     Transport transport_;
