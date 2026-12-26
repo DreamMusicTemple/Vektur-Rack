@@ -57,3 +57,5 @@ Write a `Processor`, describe it in a `DeviceDesc`, and register both. See `Gain
 `device_tests` then checks it automatically: output is stable and independent of buffer size, players leave
 no stuck notes, and every control changes the output. Give a device `sections = 2` when it has halves that
 must run independently, as AUDIO BAY does.
+
+To put the app on an iPad through TestFlight, follow [docs/APPLE-SETUP.md](docs/APPLE-SETUP.md).
